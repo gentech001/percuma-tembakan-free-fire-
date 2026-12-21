@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Zon Tempur 3D: Battle Royale FPV</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+        }
+        .font-game { font-family: 'Chakra Petch', sans-serif; }
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        /* Crosshair */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+        }
+        .ch-line {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+        }
+        .ch-top { width: 2px; height: 8px; left: -1px; bottom: 5px; }
+        .ch-bottom { width: 2px; height: 8px; left: -1px; top: 5px; }
+        .ch-left { width: 8px; height: 2px; right: 5px; top: -1px; }
+        .ch-right { width: 8px; height: 2px; left: 5px; top: -1px; }
+        .ch-dot { width: 3px; height: 3px; border-radius: 50%; background: #ef4444; position: absolute; left: -1.5px; top: -1.5px; }
+
+        /* Hitmarker */
+        #hitmarker {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 22px;
+            height: 22px;
+            transform: translate(-50%, -50%) rotate(45deg);
+            pointer-events: none;
+            z-index: 11;
+            opacity: 0;
+            transition: opacity 0.08s ease;
+        }
+        .hm-line {
+            position: absolute;
+            background: #fff;
+            box-shadow: 0 0 4px rgba(0,0,0,0.8);
+        }
+        .hm-h { width: 100%; height: 2px; top: 10px; left: 0; }
+        .hm-v { height: 100%; width: 2px; left: 10px; top: 0; }
+
+        /* Damage Overlay */
+        #damageOverlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 8;
+            background: radial-gradient(circle, transparent 50%, rgba(220, 38, 38, 0.65) 100%);
+            opacity: 0;
+            transition: opacity 0.15s ease-out;
+        }
+
+        /* Floating Damage Text */
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+            100% { transform: translate(-50%, -55px) scale(1.15); opacity: 0; }
+        }
+        .damage-float {
+            position: fixed;
+            pointer-events: none;
+            font-family: 'Chakra Petch', sans-serif;
+            font-weight: 700;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+            animation: floatUp 0.75s ease-out forwards;
+            z-index: 15;
+        }
+
+        /* ADS Scope */
+        #adsScope {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 9;
+            background: radial-gradient(circle, transparent 22%, rgba(0, 0, 0, 0.88) 38%);
+        }
+        .scope-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 34vh;
+            height: 34vh;
+            border: 3px solid rgba(255, 255, 255, 0.75);
+            border-radius: 50%;
+        }
+
+        /* Mobile Joystick */
+        #joystickBase {
+            width: 110px;
+            height: 110px;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.55);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            position: relative;
+        }
+        #joystickKnob {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            background: rgba(245, 158, 11, 0.85);
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden bg-slate-900 text-white">
+
+    <!-- Kanvas 3D Three.js -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Skop ADS (Klik Kanan) -->
+    <div id="adsScope" class="hidden">
+        <div class="scope-ring flex items-center justify-center">
+            <div class="w-2 h-2 bg-red-500 rounded-full shadow-[0_0_8px_rgba(239,68,68,1)]"></div>
+            <div class="absolute w-full h-px bg-white/40"></div>
+            <div class="absolute h-full w-px bg-white/40"></div>
+        </div>
+    </div>
+
+    <!-- Kesan Merah Damage -->
+    <div id="damageOverlay"></div>
+
+    <!-- Crosshair -->
+    <div id="crosshair" class="hidden">
+        <div class="ch-line ch-top"></div>
+        <div class="ch-line ch-bottom"></div>
+        <div class="ch-line ch-left"></div>
+        <div class="ch-line ch-right"></div>
+        <div class="ch-dot"></div>
+    </div>
+
+    <!-- Hitmarker -->
+    <div id="hitmarker">
+        <div class="hm-line hm-h"></div>
+        <div class="hm-line hm-v"></div>
+    </div>
+
+    <!-- HUD Permainan -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-20 flex flex-col justify-between p-3 sm:p-5">
+        <!-- Bahagian Atas -->
+        <div class="flex justify-between items-start gap-2">
+            <!-- Mini-map -->
+            <div class="bg-slate-900/80 border border-white/15 rounded-xl p-1.5 shadow-lg">
+                <canvas id="minimapCanvas" width="120" height="120" class="rounded-lg block bg-slate-800"></canvas>
+                <div class="text-[10px] text-slate-300 text-center mt-1 font-mono">
+                    <span class="text-blue-400">●</span> Zon &nbsp;
+                    <span class="text-lime-400">■</span> Jeep &nbsp;
+                    <span class="text-red-400">●</span> Tembakan
+                </div>
+            </div>
+
+            <!-- Status Hidup & Kill -->
+            <div class="flex flex-col items-end gap-2">
+                <div class="flex gap-2">
+                    <div class="bg-slate-900/85 border border-white/15 rounded-xl px-3 py-1.5 flex items-center gap-2 shadow-lg">
+                        <i class="fa-solid fa-users text-amber-400"></i>
+                        <span class="text-xs text-slate-400">HIDUP</span>
+                        <span id="aliveCount" class="font-game text-lg font-bold text-white">20</span>
+                    </div>
+                    <div class="bg-slate-900/85 border border-white/15 rounded-xl px-3 py-1.5 flex items-center gap-2 shadow-lg">
+                        <i class="fa-solid fa-skull text-red-400"></i>
+                        <span class="text-xs text-slate-400">KILL</span>
+                        <span id="killCount" class="font-game text-lg font-bold text-white">0</span>
+                    </div>
+                </div>
+                <div id="zoneTimer" class="bg-blue-950/80 border border-blue-400/40 rounded-lg px-3 py-1 text-xs font-mono text-blue-200">
+                    Zon Biru: Mengecil...
+                </div>
+                <!-- Log Barang Diambil -->
+                <div id="lootLog" class="flex flex-col items-end gap-1 mt-1 max-w-[220px]"></div>
+            </div>
+        </div>
+
+        <!-- Mesej Tengah (Toast, Kunci Tetikus, Jeep) -->
+        <div class="flex flex-col items-center gap-2">
+            <div id="toastMsg" class="hidden bg-slate-900/90 border border-white/20 text-white px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold shadow-lg"></div>
+            <div id="lockPrompt" class="hidden bg-slate-900/85 border border-amber-400/50 text-amber-300 px-4 py-2 rounded-full text-xs sm:text-sm font-bold shadow-lg pointer-events-auto cursor-pointer" onclick="requestLock()">
+                <i class="fa-solid fa-mouse-pointer mr-1"></i> Klik skrin untuk kunci bidikan tetikus (ESC untuk lepas)
+            </div>
+            <div id="vehiclePrompt" class="hidden bg-amber-500/95 text-slate-950 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-lg">
+                <i class="fa-solid fa-car mr-1"></i> Tekan <kbd class="bg-slate-900 text-amber-300 px-1.5 py-0.5 rounded">F</kbd> untuk Memandu Jeep
+            </div>
+        </div>
+
+        <!-- Bahagian Bawah -->
+        <div class="flex flex-col sm:flex-row justify-between items-end gap-3">
+            <!-- Nyawa & Perisai -->
+            <div class="w-full sm:w-64 bg-slate-900/80 border border-white/15 rounded-2xl p-3 shadow-lg">
+                <div class="flex items-center gap-2 mb-1.5">
+                    <i class="fa-solid fa-shield-halved text-sky-400 text-xs w-4"></i>
+                    <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="armorBar" class="h-full bg-sky-400 transition-all duration-150" style="width: 25%"></div>
+                    </div>
+                    <span id="armorText" class="text-[11px] font-mono w-8 text-right">25</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-heart text-emerald-400 text-xs w-4"></i>
+                    <div class="flex-1 h-3 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="hpBar" class="h-full bg-emerald-500 transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                    <span id="hpText" class="text-xs font-mono font-bold w-8 text-right">100</span>
+                </div>
+            </div>
+
+            <!-- Slot Senjata & Medkit -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <div id="weaponSlots" class="flex gap-1.5"></div>
+                <button onclick="useMedkit()" class="bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-400/40 rounded-xl px-3 py-2 flex flex-col items-center justify-center min-w-[60px] shadow-lg">
+                    <i class="fa-solid fa-kit-medical text-emerald-300 text-sm"></i>
+                    <span class="text-[10px] font-mono mt-0.5"><span id="medkitCount">1</span> [H]</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kawalan Sentuh Mudah Alih -->
+    <div id="mobileControls" class="hidden fixed inset-0 pointer-events-none z-20">
+        <div class="absolute bottom-24 left-5 pointer-events-auto">
+            <div id="joystickBase">
+                <div id="joystickKnob"></div>
+            </div>
+        </div>
+        <div class="absolute bottom-24 right-5 flex flex-col gap-3 pointer-events-auto items-center">
+            <button id="mobileScopeBtn" class="w-12 h-12 rounded-full bg-slate-800/85 border-2 border-red-400/60 text-red-400 flex items-center justify-center shadow-lg">
+                <i class="fa-solid fa-bullseye text-lg"></i>
+            </button>
+            <button id="mobileReloadBtn" class="w-12 h-12 rounded-full bg-slate-800/85 border-2 border-white/30 text-white flex items-center justify-center shadow-lg">
+                <i class="fa-solid fa-rotate-right text-lg"></i>
+            </button>
+            <button id="mobileShootBtn" class="w-20 h-20 rounded-full bg-amber-500/90 border-2 border-white text-white flex items-center justify-center shadow-xl">
+                <i class="fa-solid fa-crosshairs text-3xl"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Skrin Utama / Mula -->
+    <div id="startScreen" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="max-w-md w-full bg-slate-900/95 border border-white/15 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-400 mb-4">
+                <i class="fa-solid fa-crosshairs text-3xl"></i>
+            </div>
+            <h1 class="font-game text-3xl sm:text-4xl font-bold tracking-wider text-white mb-1">ZON TEMPUR 3D</h1>
+            <p class="text-xs sm:text-sm text-amber-400 font-semibold uppercase tracking-widest mb-5">Battle Royale • Peta Luas Erangel</p>
+
+            <div class="grid grid-cols-2 gap-2.5 text-left bg-slate-950/60 rounded-2xl p-4 mb-6 text-xs text-slate-300 border border-white/5">
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">WASD</kbd> Bergerak</div>
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">Shift</kbd> Pecut / Lari</div>
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">Space</kbd> Melompat</div>
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">Klik Kanan</kbd> Skop ADS</div>
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">F</kbd> Pandu Jeep</div>
+                <div class="flex items-center gap-2"><kbd class="bg-slate-800 px-2 py-0.5 rounded font-mono text-amber-300">R / H</kbd> Reload / Ubat</div>
+            </div>
+
+            <button onclick="startGame()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-game font-bold text-lg tracking-wider shadow-lg shadow-amber-500/25 transition transform active:scale-95">
+                <i class="fa-solid fa-play mr-2"></i> MULA TEMPUR
+            </button>
+        </div>
+    </div>
+
+    <!-- Skrin Tamat Permainan -->
+    <div id="endScreen" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="max-w-sm w-full bg-slate-900/95 border border-white/15 rounded-3xl p-6 text-center shadow-2xl">
+            <h2 id="endTitle" class="font-game text-3xl font-bold mb-2 text-amber-400">TAMAT</h2>
+            <p id="endSubtitle" class="text-sm text-slate-300 mb-6"></p>
+            <div class="flex justify-center gap-4 mb-6">
+                <div class="bg-slate-800/80 rounded-xl px-4 py-2">
+                    <div class="text-[10px] text-slate-400">KILL</div>
+                    <div id="endKills" class="font-game text-2xl font-bold text-white">0</div>
+                </div>
+                <div class="bg-slate-800/80 rounded-xl px-4 py-2">
+                    <div class="text-[10px] text-slate-400">KEDUDUKAN</div>
+                    <div id="endRank" class="font-game text-2xl font-bold text-amber-400">#1</div>
+                </div>
+            </div>
+            <button onclick="startGame()" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-game font-bold tracking-wider">
+                MAIN SEMULA
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- KONFIGURASI PERMAINAN ---
+        const WORLD_SIZE = 600;
+        const PLAYER_HEIGHT = 1.7;
+        const TOTAL_BOTS = 19;
+
+        const WEAPONS = {
+            pistol: { id: 'pistol', name: 'Pistol P92', damage: 16, fireRate: 280, magSize: 15, reloadTime: 1100, spread: 0.015, speed: 2.2, color: '#cbd5e1', icon: 'fa-gun' },
+            ar: { id: 'ar', name: 'M416 AR', damage: 24, fireRate: 115, magSize: 30, reloadTime: 1600, spread: 0.018, speed: 2.8, color: '#f59e0b', icon: 'fa-crosshairs' },
+            smg: { id: 'smg', name: 'UMP45 SMG', damage: 18, fireRate: 85, magSize: 25, reloadTime: 1300, spread: 0.025, speed: 2.4, color: '#38bdf8', icon: 'fa-bolt' },
+            shotgun: { id: 'shotgun', name: 'S12K Shotgun', damage: 13, pellets: 5, fireRate: 620, magSize: 8, reloadTime: 1900, spread: 0.07, speed: 2.1, color: '#ef4444', icon: 'fa-burst' }
+        };
+
+        // --- PEMBOLEHUBAH GLOBAL ---
+        let scene, camera, renderer, weaponGroup, muzzleFlashMesh, zoneMesh;
+        let canvas = document.getElementById('gameCanvas');
+        let miniCanvas = document.getElementById('minimapCanvas');
+        let miniCtx = miniCanvas.getContext('2d');
+
+        let wallBoxes = [];
+        let houseLocations = [];
+        let lootMeshes = [];
+        let botEntities = [];
+        let bulletMeshes = [];
+        let vehicles = [];
+        let gunshotsOnMap = [];
+
+        let gameState = 'menu'; // menu, playing, ended
+        let keys = {};
+        let mouseDown = false;
+        let mobileShooting = false;
+        let isADS = false;
+        let muzzleTimer = 0;
+        let lastFrame = performance.now();
+        let audioCtx = null;
+
+        let joystickVec = { active: false, x: 0, y: 0 };
+        let zone = { x: 0, z: 0, radius: WORLD_SIZE * 0.55, targetRadius: 20, shrinkSpeed: 2.2 };
+
+        let player = {
+            x: 0, z: 0, y: 0, vy: 0, onGround: true,
+            yaw: 0, pitch: 0,
+            hp: 100, maxHp: 100, armor: 25, maxArmor: 100,
+            kills: 0, medkits: 1, speed: 11,
+            inventory: [{ weapon: WEAPONS.pistol, clip: 15, reserve: 45 }, null, null],
+            activeSlot: 0, lastShot: 0, reloading: false, reloadEnd: 0,
+            alive: true, bobTime: 0, recoil: 0, inVehicle: null
+        };
+
+        // --- AUDIO RINGKAS (Web Audio API) ---
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+                if (type === 'shoot') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(160, now);
+                    osc.frequency.exponentialRampToValueAtTime(40, now + 0.08);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                    osc.start(now); osc.stop(now + 0.09);
+                } else if (type === 'hit') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.start(now); osc.stop(now + 0.06);
+                } else if (type === 'loot') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.setValueAtTime(780, now + 0.05);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                    osc.start(now); osc.stop(now + 0.12);
+                }
+            } catch (e) {}
+        }
+
+        // --- INISIALISASI THREE.JS ---
+        function initThree() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb);
+            scene.fog = new THREE.Fog(0x9ec5db, 60, 260);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 400);
+            scene.add(camera);
+
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            // Pencahayaan
+            const hemi = new THREE.HemisphereLight(0xffffff, 0x3f6212, 0.9);
+            scene.add(hemi);
+            const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.8);
+            dirLight.position.set(100, 150, 80);
+            scene.add(dirLight);
+
+            // Tanah (Rumput luas)
+            const ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(WORLD_SIZE + 100, WORLD_SIZE + 100),
+                new THREE.MeshLambertMaterial({ color: 0x4d7c0f })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            scene.add(ground);
+
+            buildWeaponModel();
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function buildWeaponModel() {
+            weaponGroup = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(0.1, 0.14, 0.65),
+                new THREE.MeshLambertMaterial({ color: 0x1e293b })
+            );
+            body.position.set(0.32, -0.26, -0.55);
+            weaponGroup.add(body);
+
+            const barrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.025, 0.025, 0.4, 8),
+                new THREE.MeshLambertMaterial({ color: 0x475569 })
+            );
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.set(0.32, -0.24, -0.9);
+            weaponGroup.add(barrel);
+
+            const hand = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.12, 0.25),
+                new THREE.MeshLambertMaterial({ color: 0xd9a077 })
+            );
+            hand.position.set(0.32, -0.35, -0.4);
+            weaponGroup.add(hand);
+
+            muzzleFlashMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.12, 6, 6),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            muzzleFlashMesh.position.set(0.32, -0.24, -1.12);
+            muzzleFlashMesh.visible = false;
+            weaponGroup.add(muzzleFlashMesh);
+
+            camera.add(weaponGroup);
+        }
+
+        // --- PEMBINAAN DUNIA (ERANGEL) ---
+        function clearWorld() {
+            const toRemove = [];
+            scene.traverse(obj => {
+                if (obj.isMesh && obj !== weaponGroup && !weaponGroup.children.includes(obj) && obj.geometry.type !== 'PlaneGeometry') {
+                    toRemove.push(obj);
+                }
+            });
+            toRemove.forEach(m => scene.remove(m));
+            botEntities.forEach(b => scene.remove(b.mesh));
+            lootMeshes.forEach(l => scene.remove(l.mesh));
+            bulletMeshes.forEach(b => scene.remove(b.mesh));
+            vehicles.forEach(v => scene.remove(v.mesh));
+
+            wallBoxes = [];
+            houseLocations = [];
+            lootMeshes = [];
+            botEntities = [];
+            bulletMeshes = [];
+            vehicles = [];
+            gunshotsOnMap = [];
+        }
+
+        function addWall(x, y, z, w, h, d, color) {
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                new THREE.MeshLambertMaterial({ color })
+            );
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            wallBoxes.push({ minX: x - w/2, maxX: x + w/2, minZ: z - d/2, maxZ: z + d/2 });
+        }
+
+        function buildHouse(x, z, w, d) {
+            houseLocations.push({ x, z, w, d });
+            const h = 4.2, t = 0.5, doorW = 2.8;
+            const wallColor = 0xd6d3d1;
+            // Dinding belakang, kiri, kanan
+            addWall(x, h/2, z - d/2, w, h, t, wallColor);
+            addWall(x - w/2, h/2, z, t, h, d, wallColor);
+            addWall(x + w/2, h/2, z, t, h, d, wallColor);
+            // Dinding depan (ada pintu di tengah)
+            const sideW = (w - doorW) / 2;
+            addWall(x - w/2 + sideW/2, h/2, z + d/2, sideW, h, t, wallColor);
+            addWall(x + w/2 - sideW/2, h/2, z + d/2, sideW, h, t, wallColor);
+
+            // Bumbung
+            const roof = new THREE.Mesh(
+                new THREE.BoxGeometry(w + 0.8, 0.4, d + 0.8),
+                new THREE.MeshLambertMaterial({ color: 0x7c2d12 })
+            );
+            roof.position.set(x, h + 0.2, z);
+            scene.add(roof);
+
+            // Letak loot dalam rumah
+            const lootPool = ['ar', 'smg', 'shotgun', 'medkit', 'armor', 'ammo'];
+            for (let i = 0; i < 2; i++) {
+                spawnLoot(x + (Math.random()-0.5)*(w-3), z + (Math.random()-0.5)*(d-3), lootPool[Math.floor(Math.random()*lootPool.length)]);
+            }
+        }
+
+        function spawnTree(x, z) {
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.4, 0.5, 4, 6),
+                new THREE.MeshLambertMaterial({ color: 0x573b26 })
+            );
+            trunk.position.set(x, 2, z);
+            scene.add(trunk);
+            const leaves = new THREE.Mesh(
+                new THREE.ConeGeometry(2.8, 6, 7),
+                new THREE.MeshLambertMaterial({ color: 0x166534 })
+            );
+            leaves.position.set(x, 6, z);
+            scene.add(leaves);
+            wallBoxes.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.6, maxZ: z + 0.6 });
+        }
+
+        function spawnJeep(x, z) {
+            const group = new THREE.Group();
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 4.4), new THREE.MeshLambertMaterial({ color: 0x365314 }));
+            chassis.position.set(0, 0.9, 0);
+            group.add(chassis);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 2.2), new THREE.MeshLambertMaterial({ color: 0x1a2e05 }));
+            cabin.position.set(0, 1.8, -0.3);
+            group.add(cabin);
+            const wGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 10);
+            wGeo.rotateZ(Math.PI / 2);
+            const wMat = new THREE.MeshLambertMaterial({ color: 0x171717 });
+            [[-1.25, 1.4], [1.25, 1.4], [-1.25, -1.4], [1.25, -1.4]].forEach(([wx, wz]) => {
+                const wheel = new THREE.Mesh(wGeo, wMat);
+                wheel.position.set(wx, 0.5, wz);
+                group.add(wheel);
+            });
+            group.position.set(x, 0, z);
+            scene.add(group);
+            vehicles.push({ mesh: group, x, z, angle: 0, speed: 0 });
+        }
+
+        function spawnLoot(x, z, type) {
+            const colors = { ar: 0xf59e0b, smg: 0x38bdf8, shotgun: 0xef4444, medkit: 0x10b981, armor: 0x0ea5e9, ammo: 0xeab308 };
+            const labels = { ar: 'M416 AR', smg: 'UMP45 SMG', shotgun: 'S12K Shotgun', medkit: 'Medkit (+50 HP)', armor: 'Perisai (+50)', ammo: 'Peluru (+30)' };
+            const mesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.7, 0.45, 0.7),
+                new THREE.MeshLambertMaterial({ color: colors[type] || 0xffffff })
+            );
+            mesh.position.set(x, 0.45, z);
+            scene.add(mesh);
+            lootMeshes.push({ mesh, x, z, type, label: labels[type] || type });
+        }
+
+        function spawnBot(id) {
+            const bx = (Math.random() - 0.5) * (WORLD_SIZE - 80);
+            const bz = (Math.random() - 0.5) * (WORLD_SIZE - 80);
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.5), new THREE.MeshLambertMaterial({ color: 0xb91c1c }));
+            body.position.set(0, 1.15, 0);
+            group.add(body);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+            head.position.set(0, 1.95, 0);
+            group.add(head);
+            group.position.set(bx, 0, bz);
+            scene.add(group);
+            botEntities.push({
+                id, name: 'Bot_' + id, mesh: group, x: bx, z: bz,
+                hp: 100, alive: true, angle: Math.random() * Math.PI * 2,
+                speed: 5.5, lastShot: 0, changeDirTime: 0, weapon: WEAPONS.ar
+            });
+        }
+
+        function buildWorld() {
+            clearWorld();
+            // 24 buah rumah boleh masuk
+            for (let i = 0; i < 24; i++) {
+                const hx = (Math.random() - 0.5) * (WORLD_SIZE - 80);
+                const hz = (Math.random() - 0.5) * (WORLD_SIZE - 80);
+                if (Math.hypot(hx, hz) < 25) continue;
+                buildHouse(hx, hz, 10 + Math.random()*4, 10 + Math.random()*4);
+            }
+            // 80 batang pokok
+            for (let i = 0; i < 80; i++) {
+                const tx = (Math.random() - 0.5) * (WORLD_SIZE - 40);
+                const tz = (Math.random() - 0.5) * (WORLD_SIZE - 40);
+                if (Math.hypot(tx, tz) < 15) continue;
+                spawnTree(tx, tz);
+            }
+            // Loot tambahan di luar
+            const lootPool = ['ar', 'smg', 'shotgun', 'medkit', 'armor', 'ammo'];
+            for (let i = 0; i < 35; i++) {
+                const lx = (Math.random() - 0.5) * (WORLD_SIZE - 40);
+                const lz = (Math.random() - 0.5) * (WORLD_SIZE - 40);
+                if (!checkCollision(lx, lz, 1)) spawnLoot(lx, lz, lootPool[Math.floor(Math.random()*lootPool.length)]);
+            }
+            // 3 buah Jeep 3D
+            spawnJeep(14, 14);
+            spawnJeep(-90, 80);
+            spawnJeep(110, -70);
+
+            // Silinder Zon Biru
+            zone = { x: 0, z: 0, radius: WORLD_SIZE * 0.52, targetRadius: 15, shrinkSpeed: 2.0 };
+            zoneMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(1, 1, 60, 48, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+            );
+            zoneMesh.position.set(0, 30, 0);
+            zoneMesh.scale.set(zone.radius, 1, zone.radius);
+            scene.add(zoneMesh);
+
+            for (let i = 1; i <= TOTAL_BOTS; i++) spawnBot(i);
+        }
+
+        function checkCollision(x, z, r) {
+            if (Math.abs(x) > WORLD_SIZE/2 - 2 || Math.abs(z) > WORLD_SIZE/2 - 2) return true;
+            for (let b of wallBoxes) {
+                if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+            }
+            return false;
+        }
+
+        // --- MULA & TAMAT PERMAINAN ---
+        function startGame() {
+            initAudio();
+            if (!scene) initThree();
+            buildWorld();
+
+            player = {
+                x: 0, z: 0, y: 0, vy: 0, onGround: true,
+                yaw: 0, pitch: 0,
+                hp: 100, maxHp: 100, armor: 25, maxArmor: 100,
+                kills: 0, medkits: 1, speed: 11,
+                inventory: [{ weapon: WEAPONS.pistol, clip: 15, reserve: 45 }, null, null],
+                activeSlot: 0, lastShot: 0, reloading: false, reloadEnd: 0,
+                alive: true, bobTime: 0, recoil: 0, inVehicle: null
+            };
+            isADS = false;
+            gameState = 'playing';
+
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('endScreen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('crosshair').classList.remove('hidden');
+            document.getElementById('lootLog').innerHTML = '';
+
+            if ('ontouchstart' in window) {
+                document.getElementById('mobileControls').classList.remove('hidden');
+            } else {
+                document.getElementById('lockPrompt').classList.remove('hidden');
+            }
+
+            updateADSVisual();
+            updateHUD();
+        }
+
+        function endGame(won) {
+            gameState = 'ended';
+            if (document.pointerLockElement) document.exitPointerLock();
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('adsScope').classList.add('hidden');
+            document.getElementById('mobileControls').classList.add('hidden');
+            document.getElementById('endScreen').classList.remove('hidden');
+
+            const aliveBots = botEntities.filter(b => b.alive).length;
+            document.getElementById('endTitle').textContent = won ? 'WINNER WINNER!' : 'ANDA TEWAS';
+            document.getElementById('endTitle').className = won ? 'font-game text-3xl font-bold mb-2 text-amber-400' : 'font-game text-3xl font-bold mb-2 text-red-500';
+            document.getElementById('endSubtitle').textContent = won ? 'Tahniah! Anda bertahan sebagai juara.' : 'Cuba lagi untuk menjadi yang terakhir hidup.';
+            document.getElementById('endKills').textContent = player.kills;
+            document.getElementById('endRank').textContent = won ? '#1' : '#' + (aliveBots + 1);
+        }
+
+        // --- TINDAKAN PEMAIN ---
+        function requestLock() {
+            if (canvas.requestPointerLock) canvas.requestPointerLock();
+        }
+
+        function updateADSVisual() {
+            if (!camera) return;
+            camera.fov = isADS ? 42 : 75;
+            camera.updateProjectionMatrix();
+            document.getElementById('adsScope').classList.toggle('hidden', !isADS);
+            document.getElementById('crosshair').classList.toggle('hidden', isADS || gameState !== 'playing');
+            if (weaponGroup) weaponGroup.visible = !isADS && !player.inVehicle;
+        }
+
+        function toggleVehicle() {
+            if (!player.alive || gameState !== 'playing') return;
+            if (player.inVehicle) {
+                player.x = player.inVehicle.x + 2.6;
+                player.z = player.inVehicle.z;
+                player.inVehicle = null;
+                showToast('Keluar dari Jeep');
+                updateADSVisual();
+                return;
+            }
+            for (let v of vehicles) {
+                if (Math.hypot(player.x - v.x, player.z - v.z) < 5.5) {
+                    player.inVehicle = v;
+                    isADS = false;
+                    updateADSVisual();
+                    showToast('Memandu Jeep! (W/S/A/D, F untuk keluar)');
+                    break;
+                }
+            }
+        }
+
+        function switchWeapon(slot) {
+            if (player.inventory[slot]) {
+                player.activeSlot = slot;
+                player.reloading = false;
+                updateHUD();
+            }
+        }
+
+        function reloadWeapon() {
+            const cur = player.inventory[player.activeSlot];
+            if (!cur || player.reloading || cur.clip >= cur.weapon.magSize || cur.reserve <= 0) return;
+            player.reloading = true;
+            player.reloadEnd = performance.now() + cur.weapon.reloadTime;
+            showToast('Reloading ' + cur.weapon.name + '...');
+        }
+
+        function useMedkit() {
+            if (player.medkits <= 0 || player.hp >= player.maxHp || gameState !== 'playing') return;
+            player.medkits--;
+            player.hp = Math.min(player.maxHp, player.hp + 50);
+            showToast('Medkit digunakan (+50 HP)');
+            playSound('loot');
+            updateHUD();
+        }
+
+        function spawnBullet(x, y, z, dir, speed, damage, ownerId) {
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.08, 4, 4),
+                new THREE.MeshBasicMaterial({ color: ownerId === 'player' ? 0xfef08a : 0xf87171 })
+            );
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            bulletMeshes.push({ mesh, dir, speed, damage, ownerId, life: 1.8 });
+        }
+
+        function playerShoot() {
+            const now = performance.now();
+            if (player.reloading || player.inVehicle) return;
+            const cur = player.inventory[player.activeSlot];
+            if (!cur || now - player.lastShot < cur.weapon.fireRate) return;
+            if (cur.clip <= 0) { reloadWeapon(); return; }
+
+            cur.clip--;
+            player.lastShot = now;
+            player.recoil = 0.14;
+            muzzleTimer = 0.05;
+            muzzleFlashMesh.visible = true;
+            playSound('shoot');
+
+            const pellets = cur.weapon.pellets || 1;
+            const spread = isADS ? cur.weapon.spread * 0.25 : cur.weapon.spread;
+            for (let i = 0; i < pellets; i++) {
+                const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(
+                    player.pitch + (Math.random()-0.5)*spread,
+                    player.yaw + (Math.random()-0.5)*spread,
+                    0, 'YXZ'
+                ));
+                spawnBullet(camera.position.x, camera.position.y - 0.1, camera.position.z, dir, cur.weapon.speed, cur.weapon.damage, 'player');
+            }
+            updateHUD();
+        }
+
+        // --- UI & NOTIFIKASI ---
+        function showToast(msg) {
+            const el = document.getElementById('toastMsg');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(el._timer);
+            el._timer = setTimeout(() => el.classList.add('hidden'), 2000);
+        }
+
+        function addLootLog(label) {
+            const log = document.getElementById('lootLog');
+            const item = document.createElement('div');
+            item.className = 'bg-slate-900/85 border border-amber-400/40 text-amber-200 text-[11px] font-semibold px-2.5 py-1 rounded-lg shadow';
+            item.innerHTML = `<i class="fa-solid fa-box-open mr-1 text-amber-400"></i> ${label}`;
+            log.prepend(item);
+            setTimeout(() => item.remove(), 3500);
+        }
+
+        function showDamageFloat(text, color, isCenter = false) {
+            const div = document.createElement('div');
+            div.className = 'damage-float text-xl sm:text-2xl';
+            div.style.color = color;
+            div.textContent = text;
+            const ox = (Math.random() - 0.5) * (isCenter ? 90 : 50);
+            const oy = (Math.random() - 0.5) * 30;
+            div.style.left = `calc(50% + ${ox}px)`;
+            div.style.top = `calc(46% + ${oy}px)`;
+            document.body.appendChild(div);
+            setTimeout(() => div.remove(), 750);
+        }
+
+        function triggerHitmarker() {
+            const hm = document.getElementById('hitmarker');
+            hm.style.opacity = '1';
+            clearTimeout(hm._t);
+            hm._t = setTimeout(() => hm.style.opacity = '0', 110);
+        }
+
+        function damagePlayer(amount) {
+            if (!player.alive) return;
+            let rem = amount;
+            if (player.armor > 0) {
+                const abs = Math.min(player.armor, rem * 0.5);
+                player.armor = Math.max(0, player.armor - abs);
+                rem -= abs;
+            }
+            player.hp = Math.max(0, player.hp - rem);
+            const ov = document.getElementById('damageOverlay');
+            ov.style.opacity = '1';
+            setTimeout(() => ov.style.opacity = '0', 150);
+            showDamageFloat('-' + Math.round(amount), '#ef4444', true);
+            updateHUD();
+            if (player.hp <= 0) {
+                player.alive = false;
+                endGame(false);
+            }
+        }
+
+        function updateHUD() {
+            const aliveBots = botEntities.filter(b => b.alive).length;
+            document.getElementById('aliveCount').textContent = aliveBots + (player.alive ? 1 : 0);
+            document.getElementById('killCount').textContent = player.kills;
+            document.getElementById('hpBar').style.width = (player.hp / player.maxHp * 100) + '%';
+            document.getElementById('hpText').textContent = Math.ceil(player.hp);
+            document.getElementById('armorBar').style.width = (player.armor / player.maxArmor * 100) + '%';
+            document.getElementById('armorText').textContent = Math.ceil(player.armor);
+            document.getElementById('medkitCount').textContent = player.medkits;
+
+            const slotsEl = document.getElementById('weaponSlots');
+            slotsEl.innerHTML = '';
+            player.inventory.forEach((slot, idx) => {
+                const active = idx === player.activeSlot;
+                const btn = document.createElement('button');
+                btn.onclick = () => switchWeapon(idx);
+                btn.className = `px-3 py-1.5 rounded-xl border text-left min-w-[82px] transition ${active ? 'bg-amber-500/25 border-amber-400 text-white' : 'bg-slate-900/80 border-white/10 text-slate-400'}`;
+                if (slot) {
+                    btn.innerHTML = `<div class="text-[10px] font-bold truncate">${idx+1}. ${slot.weapon.name}</div><div class="font-mono text-xs">${slot.clip}/${slot.reserve}</div>`;
+                } else {
+                    btn.innerHTML = `<div class="text-[10px]">${idx+1}. Kosong</div><div class="font-mono text-xs">-/-</div>`;
+                }
+                slotsEl.appendChild(btn);
+            });
+        }
+
+        function drawMinimap() {
+            const w = miniCanvas.width;
+            const scale = w / WORLD_SIZE;
+            miniCtx.clearRect(0, 0, w, w);
+            miniCtx.fillStyle = '#1e293b';
+            miniCtx.fillRect(0, 0, w, w);
+
+            miniCtx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+            for (let h of houseLocations) {
+                miniCtx.fillRect((h.x + WORLD_SIZE/2 - h.w/2)*scale, (h.z + WORLD_SIZE/2 - h.d/2)*scale, Math.max(3, h.w*scale), Math.max(3, h.d*scale));
+            }
+            miniCtx.fillStyle = '#84cc16';
+            for (let v of vehicles) {
+                miniCtx.fillRect((v.x + WORLD_SIZE/2)*scale - 2, (v.z + WORLD_SIZE/2)*scale - 2, 4, 4);
+            }
+            miniCtx.beginPath();
+            miniCtx.arc((zone.x + WORLD_SIZE/2)*scale, (zone.z + WORLD_SIZE/2)*scale, zone.radius*scale, 0, Math.PI*2);
+            miniCtx.strokeStyle = '#60a5fa';
+            miniCtx.lineWidth = 2;
+            miniCtx.stroke();
+
+            miniCtx.fillStyle = '#ef4444';
+            for (let g of gunshotsOnMap) {
+                miniCtx.beginPath();
+                miniCtx.arc((g.x + WORLD_SIZE/2)*scale, (g.z + WORLD_SIZE/2)*scale, 3, 0, Math.PI*2);
+                miniCtx.fill();
+            }
+
+            miniCtx.beginPath();
+            miniCtx.arc((player.x + WORLD_SIZE/2)*scale, (player.z + WORLD_SIZE/2)*scale, 4, 0, Math.PI*2);
+            miniCtx.fillStyle = '#f59e0b';
+            miniCtx.fill();
+        }
+
+        // --- GELUNG UTAMA PERMAINAN ---
+        function updateGame(dt, now) {
+            if (gameState !== 'playing' || !player.alive) return;
+
+            // Reload siap
+            if (player.reloading && now >= player.reloadEnd) {
+                const cur = player.inventory[player.activeSlot];
+                const need = cur.weapon.magSize - cur.clip;
+                const take = Math.min(need, cur.reserve);
+                cur.clip += take;
+                cur.reserve -= take;
+                player.reloading = false;
+                updateHUD();
+            }
+
+            // Pergerakan / Memandu Jeep
+            let forward = 0, right = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) right += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) right -= 1;
+            if (joystickVec.active) { forward = -joystickVec.y; right = joystickVec.x; }
+
+            let moving = false;
+            if (player.inVehicle) {
+                const v = player.inVehicle;
+                if (forward !== 0) v.speed = Math.max(-14, Math.min(28, v.speed + forward * 28 * dt));
+                else v.speed *= 0.96;
+                if (Math.abs(v.speed) > 0.5) v.angle -= right * 2.2 * dt * (v.speed >= 0 ? 1 : -1);
+                const vx = -Math.sin(v.angle) * v.speed * dt;
+                const vz = -Math.cos(v.angle) * v.speed * dt;
+                if (!checkCollision(v.x + vx, v.z + vz, 1.8)) { v.x += vx; v.z += vz; }
+                else v.speed *= -0.3;
+                v.mesh.position.set(v.x, 0, v.z);
+                v.mesh.rotation.y = v.angle;
+                player.x = v.x; player.z = v.z; player.y = 0.8;
+                document.getElementById('vehiclePrompt').classList.add('hidden');
+            } else {
+                const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) && !isADS;
+                const curSpeed = sprint ? player.speed * 1.55 : (isADS ? player.speed * 0.65 : player.speed);
+                if (forward !== 0 || right !== 0) {
+                    moving = true;
+                    const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+                    let dx = -sinY * forward + cosY * right;
+                    let dz = -cosY * forward - sinY * right;
+                    const len = Math.hypot(dx, dz);
+                    dx = (dx / len) * curSpeed * dt;
+                    dz = (dz / len) * curSpeed * dt;
+                    if (!checkCollision(player.x + dx, player.z, 0.7)) player.x += dx;
+                    if (!checkCollision(player.x, player.z + dz, 0.7)) player.z += dz;
+                }
+                if (keys['Space'] && player.onGround) { player.vy = 8.5; player.onGround = false; }
+                player.vy -= 22 * dt;
+                player.y += player.vy * dt;
+                if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
+                const nearJeep = vehicles.some(v => Math.hypot(player.x - v.x, player.z - v.z) < 5.5);
+                document.getElementById('vehiclePrompt').classList.toggle('hidden', !nearJeep);
+            }
+
+            // Kamera & Senjata
+            camera.position.set(player.x, PLAYER_HEIGHT + player.y, player.z);
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+
+            if (muzzleTimer > 0) {
+                muzzleTimer -= dt;
+                if (muzzleTimer <= 0) muzzleFlashMesh.visible = false;
+            }
+            if (moving) player.bobTime += dt * 10;
+            player.recoil = Math.max(0, player.recoil - dt * 1.2);
+            weaponGroup.position.y = Math.sin(player.bobTime) * 0.018;
+            weaponGroup.position.z = player.recoil;
+
+            if (mouseDown || mobileShooting) playerShoot();
+
+            // Kutip Loot Automatik
+            for (let i = lootMeshes.length - 1; i >= 0; i--) {
+                const l = lootMeshes[i];
+                l.mesh.rotation.y += dt * 2;
+                if (Math.hypot(player.x - l.x, player.z - l.z) < 2.1) {
+                    if (l.type === 'medkit') player.medkits++;
+                    else if (l.type === 'armor') player.armor = Math.min(player.maxArmor, player.armor + 50);
+                    else if (l.type === 'ammo') {
+                        const cur = player.inventory[player.activeSlot];
+                        if (cur) cur.reserve += 30;
+                    } else {
+                        const w = WEAPONS[l.type];
+                        const empty = player.inventory.findIndex(s => s === null);
+                        if (empty !== -1) player.inventory[empty] = { weapon: w, clip: w.magSize, reserve: w.magSize * 2 };
+                        else player.inventory[player.activeSlot] = { weapon: w, clip: w.magSize, reserve: w.magSize * 2 };
+                    }
+                    addLootLog(l.label);
+                    playSound('loot');
+                    scene.remove(l.mesh);
+                    lootMeshes.splice(i, 1);
+                    updateHUD();
+                }
+            }
+
+            // Kemaskini Peluru
+            for (let i = bulletMeshes.length - 1; i >= 0; i--) {
+                const b = bulletMeshes[i];
+                b.life -= dt;
+                b.mesh.position.addScaledVector(b.dir, b.speed);
+                let hit = false;
+
+                if (b.life <= 0 || checkCollision(b.mesh.position.x, b.mesh.position.z, 0.1)) {
+                    hit = true;
+                } else if (b.ownerId === 'player') {
+                    for (let bot of botEntities) {
+                        if (!bot.alive) continue;
+                        if (Math.hypot(b.mesh.position.x - bot.x, b.mesh.position.z - bot.z) < 0.9 && b.mesh.position.y < 2.4) {
+                            bot.hp -= b.damage;
+                            hit = true;
+                            triggerHitmarker();
+                            playSound('hit');
+                            showDamageFloat('-' + b.damage, '#facc15');
+                            if (bot.hp <= 0) {
+                                bot.alive = false;
+                                scene.remove(bot.mesh);
+                                player.kills++;
+                                showToast('Anda menyingkirkan ' + bot.name + '!');
+                                updateHUD();
+                                if (botEntities.filter(x => x.alive).length === 0) endGame(true);
+                            }
+                            break;
+                        }
+                    }
+                } else {
+                    if (Math.hypot(b.mesh.position.x - player.x, b.mesh.position.z - player.z) < 0.9) {
+                        damagePlayer(b.damage);
+                        hit = true;
+                    } else {
+                        for (let bot of botEntities) {
+                            if (!bot.alive || bot.id === b.ownerId) continue;
+                            if (Math.hypot(b.mesh.position.x - bot.x, b.mesh.position.z - bot.z) < 0.9) {
+                                bot.hp -= b.damage;
+                                hit = true;
+                                if (bot.hp <= 0) {
+                                    bot.alive = false;
+                                    scene.remove(bot.mesh);
+                                    updateHUD();
+                                    if (botEntities.filter(x => x.alive).length === 0) endGame(true);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (hit) { scene.remove(b.mesh); bulletMeshes.splice(i, 1); }
+            }
+
+            // AI Bot (Saling menembak & masuk zon)
+            for (let bot of botEntities) {
+                if (!bot.alive) continue;
+                const dPlayer = Math.hypot(player.x - bot.x, player.z - bot.z);
+                const dZone = Math.hypot(bot.x - zone.x, bot.z - zone.z);
+                let target = null, minDist = 45;
+                if (dPlayer < minDist) { minDist = dPlayer; target = { x: player.x, z: player.z }; }
+                for (let other of botEntities) {
+                    if (!other.alive || other.id === bot.id) continue;
+                    const db = Math.hypot(other.x - bot.x, other.z - bot.z);
+                    if (db < minDist) { minDist = db; target = { x: other.x, z: other.z }; }
+                }
+                if (dZone > zone.radius - 10) {
+                    bot.angle = Math.atan2(zone.x - bot.x, zone.z - bot.z);
+                } else if (target) {
+                    bot.angle = Math.atan2(target.x - bot.x, target.z - bot.z);
+                    if (now - bot.lastShot > bot.weapon.fireRate * 4) {
+                        bot.lastShot = now;
+                        const dir = new THREE.Vector3(target.x - bot.x, 0, target.z - bot.z).normalize();
+                        spawnBullet(bot.x, 1.4, bot.z, dir, 1.2, 8, bot.id);
+                        gunshotsOnMap.push({ x: bot.x, z: bot.z, expire: now + 900 });
+                    }
+                } else if (now > bot.changeDirTime) {
+                    bot.angle = Math.random() * Math.PI * 2;
+                    bot.changeDirTime = now + 2200;
+                }
+                const bx = Math.sin(bot.angle) * bot.speed * dt;
+                const bz = Math.cos(bot.angle) * bot.speed * dt;
+                if (!checkCollision(bot.x + bx, bot.z, 0.7)) bot.x += bx;
+                if (!checkCollision(bot.x, bot.z + bz, 0.7)) bot.z += bz;
+                bot.mesh.position.set(bot.x, 0, bot.z);
+                bot.mesh.rotation.y = bot.angle + Math.PI;
+            }
+            gunshotsOnMap = gunshotsOnMap.filter(g => g.expire > now);
+
+            // Zon Biru Mengecil
+            if (zone.radius > zone.targetRadius) {
+                zone.radius -= zone.shrinkSpeed * dt;
+                zoneMesh.scale.set(zone.radius, 1, zone.radius);
+            }
+            if (Math.hypot(player.x - zone.x, player.z - zone.z) > zone.radius) {
+                damagePlayer(4 * dt);
+            }
+            drawMinimap();
+        }
+
+        function gameLoop(now) {
+            requestAnimationFrame(gameLoop);
+            const dt = Math.min(0.05, (now - lastFrame) / 1000);
+            lastFrame = now;
+            if (scene && camera && renderer) {
+                updateGame(dt, now);
+                renderer.render(scene, camera);
+            }
+        }
+
+        // --- KAWALAN ---
+        window.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            if (e.code === 'KeyR') reloadWeapon();
+            if (e.code === 'KeyH') useMedkit();
+            if (e.code === 'KeyF') toggleVehicle();
+            if (e.code === 'Digit1') switchWeapon(0);
+            if (e.code === 'Digit2') switchWeapon(1);
+            if (e.code === 'Digit3') switchWeapon(2);
+        });
+        window.addEventListener('keyup', e => keys[e.code] = false);
+        canvas.addEventListener('contextmenu', e => e.preventDefault());
+        canvas.addEventListener('mousedown', e => {
+            if (gameState !== 'playing') return;
+            initAudio();
+            if (e.button === 2) { isADS = !isADS; updateADSVisual(); return; }
+            if (document.pointerLockElement !== canvas) requestLock();
+            mouseDown = true;
+        });
+        window.addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
+        document.addEventListener('pointerlockchange', () => {
+            const locked = document.pointerLockElement === canvas;
+            document.getElementById('lockPrompt').classList.toggle('hidden', locked || gameState !== 'playing');
+        });
+        window.addEventListener('mousemove', e => {
+            if (document.pointerLockElement === canvas && gameState === 'playing') {
+                const sens = isADS ? 0.0012 : 0.0024;
+                player.yaw -= e.movementX * sens;
+                player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - e.movementY * sens));
+            }
+        });
+
+        // Kawalan sentuh mudah alih
+        const joyBase = document.getElementById('joystickBase');
+        const joyKnob = document.getElementById('joystickKnob');
+        joyBase.addEventListener('touchstart', e => { e.preventDefault(); joystickVec.active = true; });
+        joyBase.addEventListener('touchmove', e => {
+            e.preventDefault();
+            const r = joyBase.getBoundingClientRect();
+            const t = e.touches[0];
+            let dx = t.clientX - (r.left + r.width/2);
+            let dy = t.clientY - (r.top + r.height/2);
+            const dist = Math.hypot(dx, dy);
+            const max = 38;
+            if (dist > max) { dx = dx/dist*max; dy = dy/dist*max; }
+            joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+            joystickVec.x = dx / max;
+            joystickVec.y = dy / max;
+        });
+        joyBase.addEventListener('touchend', () => {
+            joystickVec = { active: false, x: 0, y: 0 };
+            joyKnob.style.transform = 'translate(-50%, -50%)';
+        });
+        document.getElementById('mobileShootBtn').addEventListener('touchstart', e => { e.preventDefault(); initAudio(); mobileShooting = true; });
+        document.getElementById('mobileShootBtn').addEventListener('touchend', () => mobileShooting = false);
+        document.getElementById('mobileReloadBtn').addEventListener('touchstart', e => { e.preventDefault(); reloadWeapon(); });
+        document.getElementById('mobileScopeBtn').addEventListener('touchstart', e => { e.preventDefault(); isADS = !isADS; updateADSVisual(); });
+
+        window.onload = function () {
+            initThree();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
